@@ -454,6 +454,12 @@ function playNative(url, title, why) {
 
 function play(url, title, fallbackUrl) {
   stopPlayer();
+  // Dans l'appli Android : lecteur natif (le flux .ts direct passe en premier pour le live)
+  if (window.AndroidPlayer) {
+    const list = fallbackUrl ? [fallbackUrl, url] : [url];
+    AndroidPlayer.play(String(title || ''), list[0], list[1] || '');
+    return;
+  }
   $('#ptitle').textContent = title;
   $('#perr').textContent = '';
   const v = $('#video');
@@ -491,7 +497,7 @@ function play(url, title, fallbackUrl) {
 function openItem(item) {
   const c = cfg, b = base();
   if (S.tab === 'live') {
-    showPlayer(item.name);
+    if (!window.AndroidPlayer) showPlayer(item.name);
     const lu = `${b}/live/${encodeURIComponent(c.user)}/${encodeURIComponent(c.pass)}/${item.stream_id}`;
     play(lu + '.m3u8', item.name, lu + '.ts');
   } else if (S.tab === 'vod') {
@@ -550,7 +556,7 @@ async function openMovieInfo(item) {
 $('#iplay').onclick = () => {
   const it = infoItem;
   if (!it) return;
-  showPlayer(it.name);
+  if (!window.AndroidPlayer) showPlayer(it.name);
   play(`${base()}/movie/${encodeURIComponent(cfg.user)}/${encodeURIComponent(cfg.pass)}/${it.stream_id}.${infoExt || 'mp4'}`, it.name);
 };
 $('#ifav').onclick = () => {

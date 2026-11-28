@@ -1,6 +1,8 @@
 package com.moniptv.app;
 
 import android.app.Activity;
+import android.content.Intent;
+import android.webkit.JavascriptInterface;
 import android.graphics.Bitmap;
 import android.os.Bundle;
 import android.view.KeyEvent;
@@ -86,6 +88,18 @@ public class MainActivity extends Activity {
             }
         };
         web.setWebChromeClient(chrome);
+
+        // Lecteur natif (ExoPlayer) : lit MKV, 4K/HEVC, flux .ts et HLS
+        web.addJavascriptInterface(new Object() {
+            @JavascriptInterface
+            public void play(String title, String url1, String url2) {
+                Intent i = new Intent(MainActivity.this, PlayerActivity.class);
+                i.putExtra("title", title);
+                i.putExtra("urls", (url2 == null || url2.length() == 0)
+                        ? new String[]{url1} : new String[]{url1, url2});
+                startActivity(i);
+            }
+        }, "AndroidPlayer");
 
         web.requestFocus();
         web.loadUrl("http://127.0.0.1:" + server.getPort() + "/");
