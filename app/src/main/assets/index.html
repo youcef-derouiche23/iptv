@@ -40,10 +40,14 @@ main{padding:10px}
 .acts button{padding:4px 7px;background:#000a}
 .star{color:#ffd24d}
 #more{margin:14px auto;display:block}
-#player{position:fixed;inset:0;background:#000e;z-index:20;display:flex;flex-direction:column;padding:10px;gap:8px;overflow-y:auto}
+#player{position:fixed;inset:0;background:#000;z-index:20;display:flex;flex-direction:column;padding:10px;gap:8px;overflow-y:auto}
 #pbar{display:flex;gap:8px;align-items:center}
 #pbar b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-video{width:100%;max-height:70vh;background:#000;border-radius:8px}
+video{width:100%;height:62vh;max-height:70vh;background:#000;border-radius:8px;object-fit:contain}
+#pstat{color:#ffd24d;min-height:1.3em}
+#toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:#000d;border:1px solid #2f3650;border-radius:10px;padding:10px 18px;z-index:40;pointer-events:none}
+.fav-badge{position:absolute;top:4px;left:6px;color:#ffd24d;text-shadow:0 0 4px #000;pointer-events:none}
+.row .fav-badge{position:static;margin-right:2px}
 .cat:focus-visible,.row:focus-visible,.card:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,video:focus-visible{outline:3px solid #ffd24d;outline-offset:2px}
 #perr{color:#ff7b7b}
 #eps{display:grid;gap:6px}
@@ -81,7 +85,7 @@ video{width:100%;max-height:70vh;background:#000;border-radius:8px}
     <button data-tab="live" class="on">Live</button>
     <button data-tab="vod">Films</button>
     <button data-tab="series">Séries</button>
-    <input id="q" placeholder="Rechercher…">
+    <input id="q" placeholder="Rechercher… (maintenir OK sur un élément = favori)">
     <button id="fr" class="on" title="Ne garder que le contenu français">🇫🇷 FR</button>
     <button id="manage" title="Afficher tout et choisir ce qu'on garde">Gérer</button>
     <button id="logout">Quitter</button>
@@ -89,6 +93,8 @@ video{width:100%;max-height:70vh;background:#000;border-radius:8px}
   <aside id="cats"></aside>
   <main><div id="list"></div></main>
 </div>
+
+<div id="toast" hidden></div>
 
 <div id="info" hidden>
   <div id="ibox">
@@ -110,6 +116,7 @@ video{width:100%;max-height:70vh;background:#000;border-radius:8px}
 <div id="player" hidden>
   <div id="pbar"><b id="ptitle"></b><button id="pclose">✕ Fermer</button></div>
   <video id="video" controls autoplay playsinline></video>
+  <div id="pstat"></div>
   <div id="perr"></div>
   <div id="eps"></div>
 </div>
@@ -165,7 +172,10 @@ addEventListener('keydown', () => { usingKey = true; }, true);
 addEventListener('mousedown', () => { usingKey = false; }, true);
 addEventListener('touchstart', () => { usingKey = false; }, true);
 const tv = {
-  prep(root) { root.querySelectorAll('.cat,.row,.card').forEach((el) => el.setAttribute('tabindex', '0')); },
+  prep(root) {
+    root.querySelectorAll('.cat,.row,.card').forEach((el) => el.setAttribute('tabindex', '0'));
+    root.querySelectorAll('[data-act="fav"]').forEach((el) => el.setAttribute('tabindex', '-1'));
+  },
   focus(el) { if (usingKey && el) el.focus(); }
 };
 window.tvBack = () => {
@@ -178,9 +188,25 @@ function syncInert() {
   $('#app').inert = !$('#info').hidden || !$('#player').hidden;
   $('#info').inert = !$('#player').hidden;
 }
+// Appui long sur OK = favori ; appui court = ouvrir
+const hold = { timer: null, el: null, done: false };
+document.addEventListener('keyup', (e) => {
+  if (e.key !== 'Enter' || !hold.timer) return;
+  clearTimeout(hold.timer); hold.timer = null;
+  const el = hold.el, done = hold.done; hold.el = null; hold.done = false;
+  if (!done && el && document.contains(el)) { e.preventDefault(); el.click(); }
+});
 document.addEventListener('keydown', (e) => {
   const t = e.target;
-  if (e.key === 'Enter' && t.matches && t.matches('.cat,.row,.card')) { e.preventDefault(); t.click(); return; }
+  if (e.key === 'Enter' && t.matches && t.matches('.row,.card')) {
+    e.preventDefault();
+    if (!e.repeat && !hold.timer) {
+      hold.el = t; hold.done = false;
+      hold.timer = setTimeout(() => { hold.done = true; toggleFav(t.dataset.id, t); }, 600);
+    }
+    return;
+  }
+  if (e.key === 'Enter' && t.matches && t.matches('.cat')) { e.preventDefault(); t.click(); return; }
   if (e.key === 'Escape') { if (window.tvBack()) e.preventDefault(); return; }
   if ($('#player').hidden) return;
   const v = $('#video');
@@ -289,6 +315,21 @@ function visibleItems(ignoreFr) {
   return items;
 }
 
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 1800);
+}
+function toggleFav(id, el) {
+  const m = (prefs.fav[S.tab] ||= {});
+  const added = !m[id];
+  added ? (m[id] = 1) : delete m[id];
+  savePrefs(); renderList();
+  toast(added ? '★ Ajouté aux favoris' : '☆ Retiré des favoris');
+  const back = $(`#list [data-id="${CSS.escape(id)}"]`);
+  if (back) back.focus({ preventScroll: true });
+}
+
 function render() { renderCats(); renderList(); }
 
 function renderCats() {
@@ -340,14 +381,14 @@ function renderList() {
       const id = idOf(i);
       return `<div class="row ${h[id] ? 'dim' : ''}" data-id="${esc(id)}">
         <img loading="lazy" src="${esc(i[t.img] || '')}" onerror="this.style.visibility='hidden'">
-        <span class="t">${esc(i.name)}</span>${acts(id)}</div>`;
+        ${f[id] ? '<span class="fav-badge">★</span>' : ''}<span class="t">${esc(i.name)}</span>${acts(id)}</div>`;
     }).join('');
   } else {
     html = '<div class="grid">' + slice.map((i) => {
       const id = idOf(i);
       return `<div class="card ${h[id] ? 'dim' : ''}" data-id="${esc(id)}">
         <img loading="lazy" src="${esc(i[t.img] || '')}" onerror="this.style.visibility='hidden'">
-        ${acts(id)}<div class="t">${esc(i.name)}</div></div>`;
+        ${f[id] ? '<span class="fav-badge">★</span>' : ''}${acts(id)}<div class="t">${esc(i.name)}</div></div>`;
     }).join('') + '</div>';
   }
   if (!items.length) html = '<p>Rien à afficher.</p>';
@@ -360,8 +401,8 @@ $('#list').onclick = (e) => {
   if (e.target.id === 'more') { S.limit += 300; return renderList(); }
   const a = e.target.closest('[data-act]');
   if (a) {
-    const key = a.dataset.act === 'fav' ? 'fav' : 'hidden';
-    const m = (prefs[key][S.tab] ||= {});
+    if (a.dataset.act === 'fav') { toggleFav(a.dataset.id, a); return; }
+    const m = (prefs.hidden[S.tab] ||= {});
     m[a.dataset.id] ? delete m[a.dataset.id] : (m[a.dataset.id] = 1);
     savePrefs(); renderList();
     tv.focus($(`#list [data-act="${a.dataset.act}"][data-id="${CSS.escape(a.dataset.id)}"]`));
@@ -390,6 +431,7 @@ function stopPlayer() {
   if (hls) { hls.destroy(); hls = null; }
   const v = $('#video');
   v.pause(); v.removeAttribute('src'); v.load();
+  $('#pstat').textContent = '';
 }
 
 $('#pclose').onclick = () => {
@@ -397,31 +439,61 @@ $('#pclose').onclick = () => {
   if (lastFocus && document.contains(lastFocus)) tv.focus(lastFocus);
 };
 
-function play(url, title) {
+// Lecture : HLS (hls.js) d'abord ; si ça échoue, lecture directe du flux .ts par le lecteur Android
+function playNative(url, title, why) {
+  if (hls) { hls.destroy(); hls = null; }
+  const v = $('#video');
+  $('#pstat').textContent = (why ? why + ' — ' : '') + 'essai du lecteur Android…';
+  v.onerror = () => {
+    $('#pstat').textContent = '';
+    $('#perr').textContent = 'Impossible de lire ce flux (format ou codec non pris en charge).';
+  };
+  v.src = px(url);
+  v.play().catch(() => {});
+}
+
+function play(url, title, fallbackUrl) {
   stopPlayer();
   $('#ptitle').textContent = title;
   $('#perr').textContent = '';
   const v = $('#video');
-  const src = px(url);
-  if (/\.m3u8(\?|$)/i.test(url) && window.Hls && Hls.isSupported()) {
+  v.onerror = null;
+  v.onplaying = () => { $('#pstat').textContent = ''; };
+  const isHls = /\.m3u8(\?|$)/i.test(url);
+  if (isHls && window.Hls && Hls.isSupported()) {
+    $('#pstat').textContent = 'Chargement du flux…';
+    let netRetry = 0, mediaRetry = 0;
     hls = new Hls({ lowLatencyMode: false });
-    hls.loadSource(src);
     hls.attachMedia(v);
+    hls.on(Hls.Events.MEDIA_ATTACHED, () => hls.loadSource(px(url)));
+    hls.on(Hls.Events.MANIFEST_PARSED, () => { v.play().catch(() => {}); });
     hls.on(Hls.Events.ERROR, (_, d) => {
-      if (d.fatal) $('#perr').textContent = 'Flux indisponible (' + d.details + ').';
+      if (!d.fatal) return;
+      if (d.type === Hls.ErrorTypes.NETWORK_ERROR && netRetry++ < 1) { hls.startLoad(); return; }
+      if (d.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetry++ < 1) { hls.recoverMediaError(); return; }
+      if (fallbackUrl) { playNative(fallbackUrl, title, 'Flux HLS indisponible (' + d.details + ')'); return; }
+      $('#pstat').textContent = '';
+      $('#perr').textContent = 'Flux indisponible (' + d.details + ').';
     });
+  } else if (isHls && fallbackUrl) {
+    playNative(fallbackUrl, title, '');
   } else {
-    v.src = src;
+    $('#pstat').textContent = 'Chargement…';
+    v.onerror = () => {
+      $('#pstat').textContent = '';
+      $('#perr').textContent = 'Format non lisible par le navigateur (certains .mkv/.avi ne passent pas).';
+    };
+    v.src = px(url);
+    v.play().catch(() => {});
   }
-  v.play().catch(() => {});
-  v.onerror = () => { $('#perr').textContent = 'Format non lisible par le navigateur (certains .mkv/.avi ne passent pas).'; };
 }
 
 function openItem(item) {
   const c = cfg, b = base();
   if (S.tab === 'live') {
     showPlayer(item.name);
-    play(`${b}/live/${encodeURIComponent(c.user)}/${encodeURIComponent(c.pass)}/${item.stream_id}.m3u8`, item.name);
+    const lu = `${b}/live/${encodeURIComponent(c.user)}/${encodeURIComponent(c.pass)}/${item.stream_id}`;
+    play(lu + '.m3u8', item.name, lu + '.ts');
   } else if (S.tab === 'vod') {
     openMovieInfo(item);
   } else {

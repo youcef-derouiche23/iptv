@@ -323,6 +323,20 @@ public class LocalServer {
                 && ((ct != null && ct.toLowerCase(Locale.ROOT).contains("mpegurl"))
                 || u.getPath().toLowerCase(Locale.ROOT).endsWith(".m3u8"));
 
+        // Certains serveurs IPTV envoient une playlist HLS avec un mauvais type : on regarde le debut du contenu
+        if (!playlist && code < 400 && body != null && !gz && c.getHeaderField("Content-Range") == null) {
+            String lct = ct == null ? "" : ct.toLowerCase(Locale.ROOT);
+            if (!lct.startsWith("video/") && !lct.startsWith("audio/") && !lct.startsWith("image/")) {
+                java.io.PushbackInputStream pb = new java.io.PushbackInputStream(body, 16);
+                byte[] head = new byte[7];
+                int got = 0, r;
+                while (got < head.length && (r = pb.read(head, got, head.length - got)) > 0) got += r;
+                if (got > 0) pb.unread(head, 0, got);
+                body = pb;
+                playlist = got == 7 && new String(head, UTF8).equals("#EXTM3U");
+            }
+        }
+
         if (playlist) {
             InputStream src = gz ? new GZIPInputStream(body) : body;
             byte[] data = readAll(src);
