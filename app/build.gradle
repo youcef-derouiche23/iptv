@@ -14,8 +14,21 @@ android {
         versionName '1.0'
     }
 
+    signingConfigs {
+        fixe {
+            storeFile file('moniptv.keystore')
+            storePassword 'moniptv123'
+            keyAlias 'moniptv'
+            keyPassword 'moniptv123'
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig signingConfigs.fixe
+        }
         release {
+            signingConfig signingConfigs.fixe
             minifyEnabled false
         }
     }
